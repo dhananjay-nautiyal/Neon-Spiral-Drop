@@ -369,16 +369,19 @@ function update(dt) {
 }
 
 /* ---------- drawing ---------- */
+/* Natural, muted palette — soft discs (no harsh neon), warm amber, muted red danger */
+const SAFE_TOP = ["#6aa8a0", "#7d9ec4", "#8a8fc0", "#86a98f", "#b08d9c", "#5f8f9e"];
+const SAFE_SIDE = ["#527f78", "#637fa3", "#6d719c", "#68866f", "#8a6d7a", "#4a7280"];
 function segFill(layer, seg) {
-  if (seg.type === "danger") return "#fb2c55";
-  if (seg.type === "break") return "#f59e0b";
-  return `hsl(${layer.hue} 90% ${layer.y / LAYER_GAP % 2 ? 62 : 52}%)`;
+  if (seg.type === "danger") return "#c94f5e";
+  if (seg.type === "break") return "#d99a45";
+  return SAFE_TOP[Math.round(layer.y / LAYER_GAP) % SAFE_TOP.length];
 }
-function segSide(layer, seg, isFinish, idx) { // darker underside -> discs look like glossy 3D rings
-  if (isFinish) return `hsl(48 85% ${36 + Math.sin(time * 5 + idx) * 4}%)`;
-  if (seg.type === "danger") return "#9f1239";
-  if (seg.type === "break") return "#b45309";
-  return `hsl(${layer.hue} 85% ${layer.y / LAYER_GAP % 2 ? 40 : 32}%)`;
+function segSide(layer, seg, isFinish, idx) { // gentle underside shade -> soft 3D rim, not black
+  if (isFinish) return `hsl(48 55% ${42 + Math.sin(time * 5 + idx) * 3}%)`;
+  if (seg.type === "danger") return "#9c3746";
+  if (seg.type === "break") return "#b07a2e";
+  return SAFE_SIDE[Math.round(layer.y / LAYER_GAP) % SAFE_SIDE.length];
 }
 function drawSegment(layer, idx, screenBaseY, isFinish) {
   const n = isFinish ? 10 : layer.segments.length;
@@ -398,16 +401,12 @@ function drawSegment(layer, idx, screenBaseY, isFinish) {
   band(thick); ctx.fillStyle = segSide(layer, seg, isFinish, idx); ctx.fill();
   // 2) glossy top face
   band(thick * 0.45);
-  ctx.fillStyle = isFinish ? `hsl(48 100% ${54 + Math.sin(time * 5 + idx) * 8}%)` : segFill(layer, seg);
+  ctx.fillStyle = isFinish ? `hsl(48 70% ${58 + Math.sin(time * 5 + idx) * 5}%)` : segFill(layer, seg);
   ctx.fill();
   ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 1.4; ctx.stroke();
-  // 3) inner sheen arc + bright top edge (front segments shine most)
+  // 3) soft top-edge highlight only (no extra inner rings)
   const midSin = Math.sin((a0 + a1) / 2);
-  ctx.strokeStyle = `rgba(255,255,255,${0.10 + Math.max(0, midSin) * 0.22})`; ctx.lineWidth = 5; ctx.lineCap = "round";
-  ctx.beginPath();
-  for (let s = 0; s <= steps; s++) { const a = a0 + (a1 - a0) * (s / steps); const x = cx() + R * 0.58 * Math.cos(a), y = screenBaseY + ry() * 0.58 * Math.sin(a) + 2; s === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
-  ctx.stroke();
-  ctx.strokeStyle = `rgba(255,255,255,${midSin > -0.2 ? 0.6 : 0.25})`; ctx.lineWidth = 2;
+  ctx.strokeStyle = `rgba(255,255,255,${midSin > -0.2 ? 0.45 : 0.18})`; ctx.lineWidth = 2;
   ctx.beginPath();
   topPts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.stroke();
@@ -464,10 +463,10 @@ function drawCoins(toScreen) {
 }
 function draw() {
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "#0a0d2e"); g.addColorStop(0.55, "#070816"); g.addColorStop(1, "#160a2e");
+  g.addColorStop(0, "#1a2839"); g.addColorStop(0.55, "#22344a"); g.addColorStop(1, "#2c4159");
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#ffffff";
-  for (const s of stars) { ctx.globalAlpha = 0.25 + 0.55 * Math.abs(Math.sin(time * 0.7 + s.tw)); ctx.fillRect(s.x, (s.y + time * 4) % H, s.s, s.s); }
+  ctx.fillStyle = "#dbe7f3";
+  for (const s of stars) { ctx.globalAlpha = 0.10 + 0.28 * Math.abs(Math.sin(time * 0.7 + s.tw)); ctx.fillRect(s.x, (s.y + time * 4) % H, s.s, s.s); }
   ctx.globalAlpha = 1;
   if (state === "menu") towerAngle += 0.0016;
 
@@ -475,21 +474,21 @@ function draw() {
   const topY = toScreen((layers[0]?.y ?? 0) - 260), botY = toScreen(Math.min(finishY, (layers[layers.length - 1]?.y ?? 0) + 160));
   // central pipe: metallic cylinder with a bright highlight stripe + ring bands between discs
   const cg = ctx.createLinearGradient(cx() - 23, 0, cx() + 23, 0);
-  cg.addColorStop(0, "#171233"); cg.addColorStop(0.18, "#3730a3"); cg.addColorStop(0.36, "#a5b4fc");
-  cg.addColorStop(0.52, "#6366f1"); cg.addColorStop(0.78, "#312e81"); cg.addColorStop(1, "#12102b");
+  cg.addColorStop(0, "#2b3a4a"); cg.addColorStop(0.18, "#5b7286"); cg.addColorStop(0.36, "#bccbd8");
+  cg.addColorStop(0.52, "#71879c"); cg.addColorStop(0.78, "#42556a"); cg.addColorStop(1, "#283746");
   ctx.fillStyle = cg;
   const colTop = Math.max(-80, topY);
   if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(cx() - 23, colTop, 46, botY - colTop, 14); ctx.fill(); }
   else ctx.fillRect(cx() - 23, colTop, 46, botY - colTop);
-  ctx.fillStyle = "rgba(5,5,20,.5)";
+  ctx.fillStyle = "rgba(15,23,32,.35)";
   for (const layer of layers) {
     const by = toScreen(layer.y + LAYER_GAP / 2);
     if (by < -20 || by > H + 20) continue;
     ctx.fillRect(cx() - 23, by - 3, 46, 6);
-    ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.fillRect(cx() - 23, by - 3, 46, 1.5); ctx.fillStyle = "rgba(5,5,20,.5)";
+    ctx.fillStyle = "rgba(255,255,255,.28)"; ctx.fillRect(cx() - 23, by - 3, 46, 1.5); ctx.fillStyle = "rgba(15,23,32,.35)";
   }
   if (topY > -79) { // pipe opening cap, only when the real top is on screen
-    ctx.fillStyle = "#818cf8"; ctx.beginPath(); ctx.ellipse(cx(), colTop + 5, 23, 7, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = "#9db4c8"; ctx.beginPath(); ctx.ellipse(cx(), colTop + 5, 23, 7, 0, 0, TAU); ctx.fill();
     ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 1.2; ctx.stroke();
   }
 
