@@ -53,9 +53,9 @@ h1.big{font-size:32px}
 .legend{display:flex;gap:6px;justify-content:center;margin:10px 0 16px}
 .chip{flex:1;max-width:66px;text-align:center}
 .chip span{display:block;margin-top:5px;font-size:11px;font-weight:800;letter-spacing:.06em;color:var(--muted)}
-.chip:nth-child(1) span{color:#67e8f9}.chip:nth-child(2) span{color:#fb923c}.chip:nth-child(3) span{color:#fb7185}.chip:nth-child(4) span,.chip:nth-child(5) span{color:#fde047}
+.chip:nth-child(1) span{color:#2FB5A3}.chip:nth-child(2) span{color:#E8933A}.chip:nth-child(3) span{color:#E5484D}.chip:nth-child(4) span,.chip:nth-child(5) span{color:#FFD84D}
 .swatch{height:28px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:15px;color:rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.5);box-shadow:inset 0 2px 3px rgba(255,255,255,.65),inset 0 -4px 6px rgba(0,0,0,.28),0 3px 8px rgba(0,0,0,.35)}
-.danger-swatch{background:repeating-linear-gradient(45deg,#fb2c55 0 6px,#8f1533 6px 12px)!important;color:#fff}
+.danger-swatch{background:repeating-linear-gradient(90deg,#E5484D 0 6px,#9E232C 6px 9px)!important;color:#fff;border-bottom:4px solid #80202A!important}
 
 /* ---------- buttons: ONE filled primary, everything else outline ---------- */
 button.primary{display:block;width:100%;min-height:56px;padding:10px 14px;border:1px solid rgba(255,255,255,.45);border-radius:14px;color:#08101f;background:linear-gradient(90deg,#22d3ee,#2ee6a8);cursor:pointer;box-shadow:inset 0 2px 4px rgba(255,255,255,.55),inset 0 -3px 6px rgba(0,0,0,.18),0 8px 26px rgba(34,211,238,.5)}

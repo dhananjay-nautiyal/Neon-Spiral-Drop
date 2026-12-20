@@ -369,146 +369,186 @@ function update(dt) {
 }
 
 /* ---------- drawing ---------- */
-/* Natural, muted palette — soft discs (no harsh neon), warm amber, muted red danger */
-const SAFE_TOP = ["#6aa8a0", "#7d9ec4", "#8a8fc0", "#86a98f", "#b08d9c", "#5f8f9e"];
-const SAFE_SIDE = ["#527f78", "#637fa3", "#6d719c", "#68866f", "#8a6d7a", "#4a7280"];
-function segFill(layer, seg) {
-  if (seg.type === "danger") return "#c94f5e";
-  if (seg.type === "break") return "#d99a45";
-  return SAFE_TOP[Math.round(layer.y / LAYER_GAP) % SAFE_TOP.length];
-}
-function segSide(layer, seg, isFinish, idx) { // gentle underside shade -> soft 3D rim, not black
-  if (isFinish) return `hsl(48 55% ${42 + Math.sin(time * 5 + idx) * 3}%)`;
-  if (seg.type === "danger") return "#9c3746";
-  if (seg.type === "break") return "#b07a2e";
-  return SAFE_SIDE[Math.round(layer.y / LAYER_GAP) % SAFE_SIDE.length];
-}
-function drawSegment(layer, idx, screenBaseY, isFinish) {
-  const n = isFinish ? 10 : layer.segments.length;
-  const segA = TAU / n;
-  const a0 = idx * segA + towerAngle + layer.offset, a1 = a0 + segA;
-  const thick = 16, steps = 5;
-  const seg = isFinish ? { type: "finish" } : layer.segments[idx];
-  const topPts = [];
-  for (let s = 0; s <= steps; s++) { const a = a0 + (a1 - a0) * (s / steps); topPts.push([cx() + R * Math.cos(a), screenBaseY + ry() * Math.sin(a)]); }
-  const band = (dy) => {
-    ctx.beginPath();
-    topPts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-    for (let s = steps; s >= 0; s--) ctx.lineTo(topPts[s][0], topPts[s][1] + dy);
-    ctx.closePath();
-  };
-  // 1) dark underside / rim
-  band(thick); ctx.fillStyle = segSide(layer, seg, isFinish, idx); ctx.fill();
-  // 2) glossy top face
-  band(thick * 0.45);
-  ctx.fillStyle = isFinish ? `hsl(48 70% ${58 + Math.sin(time * 5 + idx) * 5}%)` : segFill(layer, seg);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.35)"; ctx.lineWidth = 1.4; ctx.stroke();
-  // 3) soft top-edge highlight only (no extra inner rings)
-  const midSin = Math.sin((a0 + a1) / 2);
-  ctx.strokeStyle = `rgba(255,255,255,${midSin > -0.2 ? 0.45 : 0.18})`; ctx.lineWidth = 2;
-  ctx.beginPath();
-  topPts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-  ctx.stroke();
-  if (!isFinish && seg.type === "danger") { // stripes so danger reads without relying on color alone
-    ctx.strokeStyle = "rgba(70,0,18,.6)"; ctx.lineWidth = 3;
-    for (const f of [0.25, 0.5, 0.75]) {
-      const a = a0 + segA * f;
-      ctx.beginPath();
-      ctx.moveTo(cx() + R * 0.3 * Math.cos(a), screenBaseY + ry() * 0.3 * Math.sin(a) + 3);
-      ctx.lineTo(cx() + R * 0.95 * Math.cos(a), screenBaseY + ry() * 0.95 * Math.sin(a) + 10);
-      ctx.stroke();
-    }
+/* ================= LOOK v3 (Claude design) — natural colours ================= */
+const PAL = {
+  safe: [
+    { top: "#2FB5A3", side: "#238F81", under: "#186B61", hi: "#A6EADF" },
+    { top: "#35A9D1", side: "#2886AB", under: "#1C6384", hi: "#A8E0F2" },
+    { top: "#4A97DB", side: "#3A77B1", under: "#2A5784", hi: "#B1D6F5" },
+    { top: "#5E86D8", side: "#4A6AB0", under: "#364E85", hi: "#BACBF3" },
+  ],
+  brk:     { top: "#E8933A", side: "#C47220", under: "#8F500F", hi: "#F8CC96", crack: "#5A3009" },
+  danger:  { top: "#E5484D", side: "#B8353B", under: "#80202A", hi: "#F7A0A3", stripe: "#9E232C" },
+  finishA: { top: "#FFD84D", side: "#D9A91E", under: "#A87C0C", hi: "#FFF3B0" },
+  finishB: { top: "#FFF0A8", side: "#E3C45C", under: "#B5922A", hi: "#FFFFFF" },
+  edge: "rgba(255,255,255,0.40)",
+};
+const BG = { top: "#BFE3F2", mid: "#D9EEF0", bottom: "#E9F2E3" };
+const COIN = { rim: "#B8800B", face: "#FFD23F", ring: "#E1A818", shine: "rgba(255,255,255,0.88)", shadow: "rgba(70,50,10,0.20)" };
+const ELL = 0.34, THICK = 12, PIPE_W = 46, PIPE_IN = 26, SEG_STEPS = 6;
+const FINISH_LAYER = { offset: 0, segments: [] };
+
+let bgGrad = null, bgGradH = -1;
+function drawBackground() {
+  if (!bgGrad || bgGradH !== H) {
+    bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+    bgGrad.addColorStop(0, BG.top); bgGrad.addColorStop(0.55, BG.mid); bgGrad.addColorStop(1, BG.bottom);
+    bgGradH = H;
   }
-  if (!isFinish && seg.type === "break") {
-    ctx.strokeStyle = "rgba(60,30,0,.55)"; ctx.lineWidth = 1.6;
-    const am = (a0 + a1) / 2;
+  ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
+}
+
+function arcPoint(a, r, base, yOff) { return [cx() + r * Math.cos(a), base + r * ELL * Math.sin(a) + yOff]; }
+function traceBand(a0, a1, rIn, rOut, base, yOff) {
+  ctx.beginPath();
+  for (let s = 0; s <= SEG_STEPS; s++) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, rOut, base, yOff); s ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+  for (let s = SEG_STEPS; s >= 0; s--) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, rIn, base, yOff); ctx.lineTo(p[0], p[1]); }
+  ctx.closePath();
+}
+function safeSet(layer) {
+  const li = Math.round(layer.y / LAYER_GAP);
+  return PAL.safe[(Math.floor(li / 3) + level) % PAL.safe.length];
+}
+
+function drawSegment(layer, idx, base, isFinish) {
+  const n = isFinish ? 10 : layer.segments.length, segA = TAU / n;
+  const a0 = idx * segA + towerAngle + layer.offset, a1 = a0 + segA;
+  const z = Math.sin((a0 + a1) / 2);
+  let c, type = "safe";
+  if (isFinish) c = idx % 2 ? PAL.finishB : PAL.finishA;
+  else { type = layer.segments[idx].type; c = type === "danger" ? PAL.danger : type === "break" ? PAL.brk : safeSet(layer); }
+
+  if (z > -0.2) { // wall / underside on the near half (NO inner ring line, NO black fills)
     ctx.beginPath();
-    ctx.moveTo(cx() + R * 0.55 * Math.cos(am), screenBaseY + ry() * 0.55 * Math.sin(am) + 2);
-    ctx.lineTo(cx() + R * 0.8 * Math.cos(am), screenBaseY + ry() * 0.8 * Math.sin(am) + 8);
+    for (let s = 0; s <= SEG_STEPS; s++) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, R, base, 0); s ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+    for (let s = SEG_STEPS; s >= 0; s--) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, R, base, THICK); ctx.lineTo(p[0], p[1]); }
+    ctx.closePath(); ctx.fillStyle = c.side; ctx.fill();
+    ctx.strokeStyle = c.under; ctx.lineWidth = 3; ctx.beginPath();
+    for (let s = 0; s <= SEG_STEPS; s++) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, R, base, THICK - 1.5); s ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+    ctx.stroke();
+    ctx.lineWidth = 1; ctx.beginPath();
+    const p0 = arcPoint(a0, R, base, 0), p1 = arcPoint(a1, R, base, 0);
+    ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p0[0], p0[1] + THICK); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p1[0], p1[1] + THICK);
     ctx.stroke();
   }
-  return Math.sin((a0 + a1) / 2);
+
+  traceBand(a0, a1, PIPE_IN, R, base, 0); ctx.fillStyle = c.top; ctx.fill();
+
+  if (type === "danger") { // dark-red fan stripes (shape cue, not only colour)
+    const w = segA / 7; ctx.fillStyle = c.stripe;
+    for (let k = 1; k < 7; k += 2) { traceBand(a0 + k * w, a0 + (k + 1) * w, PIPE_IN, R, base, 0); ctx.fill(); }
+  } else if (type === "break") { // crack marks
+    const sgn = idx % 2 ? 1 : -1, off = [0, 0.13, -0.10, 0.15, -0.07], mid = (a0 + a1) / 2;
+    ctx.strokeStyle = c.crack; ctx.lineWidth = 2; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.beginPath();
+    for (let k = 0; k < 5; k++) { const p = arcPoint(mid + segA * off[k] * sgn, R * (0.38 + k * 0.13), base, 0); k ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+    const b0 = arcPoint(mid + segA * off[2] * sgn, R * 0.64, base, 0), b1 = arcPoint(mid + segA * (off[2] + 0.2 * sgn) * sgn, R * 0.78, base, 0);
+    ctx.moveTo(b0[0], b0[1]); ctx.lineTo(b1[0], b1[1]); ctx.stroke();
+  }
+  if (z < 0) { traceBand(a0, a1, PIPE_IN, R, base, 0); ctx.fillStyle = "rgba(205,232,240,0.30)"; ctx.fill(); } // far half = softer
+
+  ctx.strokeStyle = PAL.edge; ctx.lineWidth = 1; ctx.beginPath(); // radial sides only (NO inner ring line)
+  const i0 = arcPoint(a0, PIPE_IN, base, 0), o0 = arcPoint(a0, R, base, 0);
+  ctx.moveTo(i0[0], i0[1]); ctx.lineTo(o0[0], o0[1]);
+  const i1 = arcPoint(a1, PIPE_IN, base, 0), o1 = arcPoint(a1, R, base, 0);
+  ctx.moveTo(i1[0], i1[1]); ctx.lineTo(o1[0], o1[1]); ctx.stroke();
+  if (z > -0.2) { // rim light on the near edge
+    ctx.strokeStyle = c.hi; ctx.lineWidth = 2; ctx.beginPath();
+    for (let s = 0; s <= SEG_STEPS; s++) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, R - 1, base, 1); s ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
+    ctx.stroke();
+  }
+  return z;
 }
-function drawCoins(toScreen) {
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+
+function drawLayerHalf(layer, isFinish, wy, half) {
+  const sy = wy - cameraY;
+  if (sy < -140 || sy > H + 140) return;
+  const n = isFinish ? 10 : layer.segments.length, segA = TAU / n, list = [];
+  for (let i = 0; i < n; i++) {
+    if (!isFinish) { const s = layer.segments[i]; if (s.broken || s.type === "gap") continue; }
+    const z = Math.sin(i * segA + segA / 2 + towerAngle + layer.offset);
+    if ((half === "back") === (z < 0)) list.push({ i, z });
+  }
+  list.sort((a, b) => a.z - b.z);
+  for (const o of list) drawSegment(layer, o.i, sy, isFinish);
+}
+
+let pipeGrad = null, pipeGradX = -1;
+function drawPipe() {
+  const x = cx() - PIPE_W / 2;
+  if (!pipeGrad || pipeGradX !== x) {
+    pipeGrad = ctx.createLinearGradient(x, 0, x + PIPE_W, 0);
+    [[0, "#7F95AE"], [0.16, "#A8BCD2"], [0.34, "#D6E3F0"], [0.52, "#BBCADB"], [0.78, "#8FA3BA"], [1, "#6D829C"]]
+      .forEach(([o, col]) => pipeGrad.addColorStop(o, col));
+    pipeGradX = x;
+  }
+  const top = Math.max(-40, (layers[0] ? layers[0].y : 0) - 260 - cameraY);
+  const botBase = mode === "endless" ? ((layers[layers.length - 1]?.y || 0) + 160) : finishY + 60;
+  const bot = botBase - cameraY;
+  ctx.fillStyle = pipeGrad; ctx.beginPath();
+  ctx.moveTo(x, top); ctx.lineTo(x, bot);
+  ctx.ellipse(cx(), bot, PIPE_W / 2, PIPE_W / 2 * ELL, 0, Math.PI, 0, true);
+  ctx.lineTo(x + PIPE_W, top); ctx.closePath(); ctx.fill();
+  ctx.lineCap = "butt";
+  for (const L of layers) {
+    const y = L.y + LAYER_GAP * 0.5 - cameraY;
+    if (y < -20 || y > H + 20) continue;
+    ctx.strokeStyle = "#8DA2BA"; ctx.lineWidth = 7; ctx.beginPath();
+    ctx.ellipse(cx(), y, PIPE_W / 2, PIPE_W / 2 * ELL, 0, 0, Math.PI); ctx.stroke();
+    ctx.strokeStyle = "#C8D7E7"; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.ellipse(cx(), y - 2.5, PIPE_W / 2 - 1, (PIPE_W / 2 - 1) * ELL, 0, 0.25, Math.PI - 0.25); ctx.stroke();
+  }
+}
+
+function drawCoin(x, y, r, spin, t) {
+  const w = Math.max(0.16, Math.abs(Math.cos(spin))), ex = Math.sin(spin) * r * 0.16;
+  ctx.fillStyle = COIN.shadow; ctx.beginPath(); ctx.ellipse(x, y + r * 1.1, r * 0.8, r * 0.26, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = COIN.rim; ctx.beginPath(); ctx.ellipse(x + ex, y, r * w, r, 0, 0, TAU); ctx.fill();
+  ctx.fillStyle = COIN.face; ctx.beginPath(); ctx.ellipse(x, y, r * w, r, 0, 0, TAU); ctx.fill();
+  if (w > 0.3) {
+    ctx.strokeStyle = COIN.ring; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.ellipse(x, y, r * w * 0.68, r * 0.68, 0, 0, TAU); ctx.stroke();
+    ctx.fillStyle = COIN.ring; ctx.fillRect(x - r * w * 0.09, y - r * 0.34, r * w * 0.18, r * 0.68);
+    ctx.fillStyle = COIN.shine; ctx.beginPath(); ctx.ellipse(x - r * w * 0.38, y - r * 0.42, r * w * 0.16, r * 0.26, -0.5, 0, TAU); ctx.fill();
+  }
+  const p = (t * 0.7 + x * 0.013) % 2.6;
+  if (p < 0.3) {
+    const k = Math.sin(p / 0.3 * Math.PI) * r * 0.55, sx = x + r * 0.5, sy = y - r * 0.55;
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.6; ctx.beginPath();
+    ctx.moveTo(sx - k, sy); ctx.lineTo(sx + k, sy); ctx.moveTo(sx, sy - k); ctx.lineTo(sx, sy + k); ctx.stroke();
+  }
+}
+// adapted to our coin storage: layer.coinSeg (segment index) + layer.coinTaken
+function drawCoins(half) {
   for (const layer of layers) {
     if (layer.coinSeg === null || layer.coinTaken) continue;
-    const sy = toScreen(layer.y);
-    if (sy < -60 || sy > H + 60) continue;
     const seg = layer.segments[layer.coinSeg];
-    if (seg.type !== "normal" || seg.broken) continue;
+    if (!seg || seg.type !== "normal" || seg.broken) continue;
     const n = layer.segments.length, segA = TAU / n;
     const a = layer.coinSeg * segA + segA / 2 + towerAngle + layer.offset;
-    const x = cx() + R * 0.78 * Math.cos(a);
-    const y = sy + ry() * 0.78 * Math.sin(a) - 14 + Math.sin(time * 4 + layer.y) * 2;
-    const spin = Math.max(0.22, Math.abs(Math.cos(time * 3 + layer.y * 0.13))); // spinning coin
-    // soft shadow on the disc below
-    ctx.fillStyle = "rgba(0,0,0,.30)";
-    ctx.beginPath(); ctx.ellipse(x, y + 14, 10 * spin + 2, 3, 0, 0, TAU); ctx.fill();
-    ctx.save(); ctx.translate(x, y); ctx.scale(spin, 1);
-    const cg2 = ctx.createRadialGradient(-4, -4, 1, 0, 0, 12);
-    cg2.addColorStop(0, "#fff7cc"); cg2.addColorStop(0.45, "#fde047"); cg2.addColorStop(0.82, "#f59e0b"); cg2.addColorStop(1, "#b45309");
-    ctx.fillStyle = cg2;
-    ctx.beginPath(); ctx.arc(0, 0, 11, 0, TAU); ctx.fill();
-    ctx.strokeStyle = "#92400e"; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.strokeStyle = "rgba(146,64,14,.65)"; ctx.lineWidth = 1.2;
-    ctx.beginPath(); ctx.arc(0, 0, 7, 0, TAU); ctx.stroke();
-    ctx.fillStyle = "rgba(255,255,255,.75)";
-    ctx.beginPath(); ctx.ellipse(-3.5, -4, 3, 1.7, -0.6, 0, TAU); ctx.fill(); // shine
-    if (spin > 0.55) { ctx.font = "800 10px system-ui"; ctx.fillStyle = "#92400e"; ctx.fillText("₹", 0, 0.5); }
-    ctx.restore();
+    if ((half === "back") !== (Math.sin(a) < 0)) continue;
+    const sy = layer.y - cameraY;
+    if (sy < -80 || sy > H + 80) continue;
+    const pt = arcPoint(a, R * 0.66, sy, -13);
+    drawCoin(pt[0], pt[1], 9, time * 3 + layer.y * 0.07, time);
   }
-  ctx.textBaseline = "alphabetic";
 }
+
 function draw() {
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, "#1a2839"); g.addColorStop(0.55, "#22344a"); g.addColorStop(1, "#2c4159");
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.fillStyle = "#dbe7f3";
-  for (const s of stars) { ctx.globalAlpha = 0.10 + 0.28 * Math.abs(Math.sin(time * 0.7 + s.tw)); ctx.fillRect(s.x, (s.y + time * 4) % H, s.s, s.s); }
-  ctx.globalAlpha = 1;
+  drawBackground();
   if (state === "menu") towerAngle += 0.0016;
 
   const toScreen = (wy) => wy - cameraY;
-  const topY = toScreen((layers[0]?.y ?? 0) - 260), botY = toScreen(Math.min(finishY, (layers[layers.length - 1]?.y ?? 0) + 160));
-  // central pipe: metallic cylinder with a bright highlight stripe + ring bands between discs
-  const cg = ctx.createLinearGradient(cx() - 23, 0, cx() + 23, 0);
-  cg.addColorStop(0, "#2b3a4a"); cg.addColorStop(0.18, "#5b7286"); cg.addColorStop(0.36, "#bccbd8");
-  cg.addColorStop(0.52, "#71879c"); cg.addColorStop(0.78, "#42556a"); cg.addColorStop(1, "#283746");
-  ctx.fillStyle = cg;
-  const colTop = Math.max(-80, topY);
-  if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(cx() - 23, colTop, 46, botY - colTop, 14); ctx.fill(); }
-  else ctx.fillRect(cx() - 23, colTop, 46, botY - colTop);
-  ctx.fillStyle = "rgba(15,23,32,.35)";
-  for (const layer of layers) {
-    const by = toScreen(layer.y + LAYER_GAP / 2);
-    if (by < -20 || by > H + 20) continue;
-    ctx.fillRect(cx() - 23, by - 3, 46, 6);
-    ctx.fillStyle = "rgba(255,255,255,.28)"; ctx.fillRect(cx() - 23, by - 3, 46, 1.5); ctx.fillStyle = "rgba(15,23,32,.35)";
-  }
-  if (topY > -79) { // pipe opening cap, only when the real top is on screen
-    ctx.fillStyle = "#9db4c8"; ctx.beginPath(); ctx.ellipse(cx(), colTop + 5, 23, 7, 0, 0, TAU); ctx.fill();
-    ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 1.2; ctx.stroke();
-  }
-
-  const drawLayer = (layer, isFinish, wy) => {
-    const sy = toScreen(wy);
-    if (sy < -140 || sy > H + 140) return;
-    const n = isFinish ? 10 : layer.segments.length;
-    const order = Array.from({ length: n }, (_, i) => i)
-      .filter((i) => isFinish || (!layer.segments[i].broken && layer.segments[i].type !== "gap"))
-      .map((i) => { const segA = TAU / n, mid = i * segA + segA / 2 + towerAngle + layer.offset; return { i, z: Math.sin(mid) }; })
-      .sort((a, b) => a.z - b.z);
-    for (const { i } of order) drawSegment(layer, i, sy, isFinish);
-  };
-  for (const layer of layers) drawLayer(layer, false, layer.y);
+  // draw order: back halves -> coins back -> pipe in the middle -> front halves -> coins front
+  for (const L of layers) drawLayerHalf(L, false, L.y, "back");
+  if (mode !== "endless") drawLayerHalf(FINISH_LAYER, true, finishY, "back");
+  drawCoins("back");
+  drawPipe();
+  for (const L of layers) drawLayerHalf(L, false, L.y, "front");
   if (mode !== "endless") {
-    drawLayer({ offset: 0, segments: [] }, true, finishY);
-    ctx.font = "800 13px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#ffd700";
+    drawLayerHalf(FINISH_LAYER, true, finishY, "front");
+    ctx.font = "800 13px system-ui"; ctx.textAlign = "center"; ctx.fillStyle = "#8A5E0B";
     ctx.fillText("★ FINISH ★", cx(), toScreen(finishY) - ry() - 12);
   }
-  drawCoins(toScreen);
+  drawCoins("front");
 
   for (const p of particles) {
     ctx.globalAlpha = Math.max(0, p.life); ctx.fillStyle = p.color;
@@ -522,7 +562,7 @@ function draw() {
     ctx.globalAlpha = 0.55 + 0.45 * Math.sin(time * 5);
     ctx.font = "34px system-ui"; ctx.textAlign = "center";
     ctx.fillText("👆", hx, hy);
-    ctx.globalAlpha = 1; ctx.font = "800 13px system-ui"; ctx.fillStyle = "#e0e7ff";
+    ctx.globalAlpha = 1; ctx.font = "800 13px system-ui"; ctx.fillStyle = "#334155";
     ctx.fillText("DRAG TO ROTATE", cx(), hy + 28);
   }
 
