@@ -73,7 +73,7 @@ let skinIdx = Math.max(0, intVal("nsd_skin", 0));
 let soundOn = store.get("nsd_sound") !== "0";
 
 const SKINS = [
-  { name: "Pink",   price: 0,   colors: ["#ffffff", "#f9a8d4", "#c026d3"] },
+  { name: "Pink",   price: 0,   colors: ["#ffffff", "#FF55CF", "#c026d3"] },
   { name: "Cyan",   price: 100, colors: ["#ffffff", "#67e8f9", "#0891b2"] },
   { name: "Gold",   price: 200, colors: ["#fffbe6", "#fde68a", "#d97706"] },
   { name: "Violet", price: 300, colors: ["#ffffff", "#c4b5fd", "#6d28d9"] },
@@ -298,12 +298,14 @@ function startGame(m, forcedLevel) {
   buildTower(m, forcedLevel); towerAngle = 0;
   plays++; store.set("nsd_plays", String(plays)); paintDailySub();
   state = "playing"; hideOverlays(); showDragHint();
+  if (window.NSDAds) window.NSDAds.banner(false);
   toast(m === "endless" ? "♾ ENDLESS — how deep can you go?" : m === "daily" ? "📅 Today's tower — same for everyone" : "LEVEL " + level);
 }
 function restartCurrent() { startGame(mode); }
 function goMenu() {
   state = "menu"; hideOverlays(); els.start.classList.remove("hidden");
   buildTower("levels"); buildShop(); buildLevels(); paintDailySub(); hideDragHint();
+  if (window.NSDAds) window.NSDAds.banner(true);
 }
 function resultText() {
   if (mode === "endless") return `I scored ${endlessScore()} (depth ${maxDepth}, ${runCoins} coins) in Neon Spiral Drop! ♾ Can you beat it?`;
@@ -334,13 +336,15 @@ function die() {
       ? `Today's tower got you at ${Math.round(progress * 100)}%. Coins +${runCoins} 🪙`
       : `You reached ${Math.round(progress * 100)}% of Level ${level}. Coins +${runCoins} 🪙 One more try?`;
   }
-  setTimeout(() => { if (state === "dead") els.dead.classList.remove("hidden"); }, 550);
+  setTimeout(() => { if (state === "dead") { els.dead.classList.remove("hidden"); if (window.NSDAds) window.NSDAds.interstitial(); } }, 550);
 }
 function winLevel() {
   if (state !== "playing") return;
   state = "complete"; progress = 1; updateHUD(); sfxWin();
   spawnParticles(cx(), ball.y - cameraY, "#ffd700", 60, 380);
   spawnParticles(cx(), ball.y - cameraY, "#22d3ee", 40, 280);
+  spawnParticles(cx(), ball.y - cameraY, "#FF55CF", 30, 320);
+  spawnParticles(cx(), ball.y - cameraY, "#A45BFF", 30, 300);
   if (mode === "daily") store.set("nsd_daily_done", new Date().toISOString().slice(0, 10));
   if (mode === "levels") {
     if (level + 1 > best) { best = level + 1; store.set("nsd_best", String(best)); }
@@ -355,7 +359,7 @@ function winLevel() {
     ? `You cleared today's tower! Come back tomorrow for a new one.`
     : `Level ${level} cleared! Next level is faster.`;
   els.nextBtn.textContent = mode === "daily" ? "PLAY LEVELS ➜" : "CONTINUE ➜";
-  setTimeout(() => { if (state === "complete") els.win.classList.remove("hidden"); }, 650);
+  setTimeout(() => { if (state === "complete") { els.win.classList.remove("hidden"); if (window.NSDAds) window.NSDAds.interstitial(); } }, 650);
 }
 
 /* ---------- update ---------- */
@@ -428,10 +432,10 @@ function update(dt) {
 /* ================= LOOK v3 (Claude design) — natural colours ================= */
 const PAL = {
   safe: [
-    { top: "#2FB5A3", side: "#238F81", under: "#186B61", hi: "#A6EADF" },
-    { top: "#35A9D1", side: "#2886AB", under: "#1C6384", hi: "#A8E0F2" },
-    { top: "#4A97DB", side: "#3A77B1", under: "#2A5784", hi: "#B1D6F5" },
-    { top: "#5E86D8", side: "#4A6AB0", under: "#364E85", hi: "#BACBF3" },
+    { top: "#24D6BC", side: "#17A892", under: "#0E7A67", hi: "#A6EADF" },
+    { top: "#20BEE5", side: "#1493B8", under: "#0E6E8C", hi: "#A8E0F2" },
+    { top: "#69BFFF", side: "#4A9BE0", under: "#3578B8", hi: "#B1D6F5" },
+    { top: "#A45BFF", side: "#8A45DB", under: "#6B2FB0", hi: "#D3B8FF" },
   ],
   brk:     { top: "#E8933A", side: "#C47220", under: "#8F500F", hi: "#F8CC96", crack: "#5A3009" },
   danger:  { top: "#E5484D", side: "#B8353B", under: "#80202A", hi: "#F7A0A3", stripe: "#9E232C" },
@@ -520,7 +524,7 @@ function drawSegment(layer, idx, base, isFinish) {
     ctx.beginPath();
     for (let s = 0; s <= SEG_STEPS; s++) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, R, base, 0); s ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
     for (let s = SEG_STEPS; s >= 0; s--) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, R, base, THICK); ctx.lineTo(p[0], p[1]); }
-    ctx.closePath(); ctx.fillStyle = c.side; ctx.fill();
+    ctx.closePath(); ctx.fillStyle = c.side; ctx.globalAlpha = 0.75; ctx.fill(); ctx.globalAlpha = 1;
     ctx.strokeStyle = c.under; ctx.lineWidth = 3; ctx.beginPath();
     for (let s = 0; s <= SEG_STEPS; s++) { const p = arcPoint(a0 + (a1 - a0) * s / SEG_STEPS, R, base, THICK - 1.5); s ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); }
     ctx.stroke();
@@ -530,7 +534,9 @@ function drawSegment(layer, idx, base, isFinish) {
     ctx.stroke();
   }
 
-  traceBand(a0, a1, PIPE_IN, R, base, 0); ctx.fillStyle = c.top; ctx.fill();
+  traceBand(a0, a1, PIPE_IN, R, base, 0); ctx.fillStyle = c.top;
+  ctx.globalAlpha = type === "danger" ? 0.62 : type === "break" ? 0.52 : isFinish ? 0.58 : 0.42; // 55-70% transparent glass discs
+  ctx.fill(); ctx.globalAlpha = 1;
 
   if (type === "danger") { // dark-red fan stripes (shape cue, not only colour)
     const w = segA / 7; ctx.fillStyle = c.stripe;
@@ -743,6 +749,7 @@ $("dailyBtn").addEventListener("click", () => { tone(660, 0.08, "triangle", 0.12
 $("retryBtn").addEventListener("click", restartCurrent);
 $("nextBtn").addEventListener("click", () => startGame("levels"));
 $("resumeBtn").addEventListener("click", togglePause);
+$("pauseCloseBtn").addEventListener("click", togglePause);
 $("pauseBtn").addEventListener("click", togglePause);
 $("restartBtn").addEventListener("click", restartCurrent);
 $("shareBtn1").addEventListener("click", shareResult);
@@ -785,3 +792,4 @@ buildShop(); buildLevels();
 paintDailySub();
 updateHUD();
 requestAnimationFrame((t) => { lastT = t; frame(t); });
+setTimeout(() => { if (state === "menu" && window.NSDAds) window.NSDAds.banner(true); }, 1800); // native app only; no-op on web

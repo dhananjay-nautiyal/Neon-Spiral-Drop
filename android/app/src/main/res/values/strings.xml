@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Neon Spiral Drop</string>
+    <string name="title_activity_main">Neon Spiral Drop</string>
+    <string name="package_name">com.neonspiral.drop</string>
+    <string name="custom_url_scheme">com.neonspiral.drop</string>
+</resources>

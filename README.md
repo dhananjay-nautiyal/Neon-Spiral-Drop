@@ -42,4 +42,23 @@ payout threshold after that.
 1. Watch where real players quit in the first 30 seconds; fix that one thing.
 2. If Day-1 return is weak after 2 weeks on portals, stop and move this game's
    lessons (twist, daily mode, juice) into the next/best game instead.
-3. Native app later: wrap with Capacitor (free) when the web version proves itself.
+3. Native app: wrap with Capacitor when the web version proves itself.
+
+## Android APK (Capacitor, with AdMob)
+
+The Android project lives in `android/` (web assets are copied to `www/` by the build).
+
+```bash
+npm install
+cp index.html style.css game.js ads.js www/   # www/ is gitignored build output
+npx cap sync android
+cd android && ./gradlew assembleDebug        # -> app/build/outputs/apk/debug/app-debug.apk
+```
+
+- Ads are wired through a small native plugin (`AdMobPlugin.java`): banner on menus,
+  interstitial on game-over / level-clear (max 1 per minute), no-op on the web.
+- The committed IDs are Google's **test** IDs. Before earning real money, create an
+  AdMob account, replace the App ID in `AndroidManifest.xml` and the unit IDs in
+  `AdMobPlugin.java` with your real ones. Ads work in a sideloaded APK too —
+  the Play Store is not required for AdMob to serve ads.
+- Release builds for the Play Store need your own signing keystore (keep it private).
