@@ -22,14 +22,13 @@ import com.google.android.gms.ads.interstitial.InterstitialAdLoadCallback;
 
 /**
  * Minimal AdMob plugin (banner + interstitial), used only inside the Android app.
- * IDs below are Google's TEST ids — replace with your real AdMob App ID (AndroidManifest)
- * and ad unit IDs before publishing real ads.
+ * Real ad unit IDs from the AdMob console (app: Neon Spiral Drop).
  */
 @CapacitorPlugin(name = "AdMob")
 public class AdMobPlugin extends Plugin {
 
-    private static final String BANNER_ID = "ca-app-pub-3940256099942544/6300978111";        // TODO real banner unit
-    private static final String INTERSTITIAL_ID = "ca-app-pub-3940256099942544/1033173712";  // TODO real interstitial unit
+    private static final String BANNER_ID = "ca-app-pub-4793436891813861/4745730958";        // "Banner - Menu"
+    private static final String INTERSTITIAL_ID = "ca-app-pub-4793436891813861/7922558635";  // "Interstitial - GameOver"
 
     private InterstitialAd interstitialAd;
     private AdView bannerView;
