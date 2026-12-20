@@ -9,6 +9,7 @@ const store = {
   mem: {},
   get(k) { try { return localStorage.getItem(k); } catch (e) { return k in this.mem ? this.mem[k] : null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch (e) { this.mem[k] = v; } },
+  remove(k) { try { localStorage.removeItem(k); } catch (e) { delete this.mem[k]; } },
 };
 const intVal = (k, d) => { const v = parseInt(store.get(k) || "", 10); return Number.isFinite(v) ? v : d; };
 
@@ -20,7 +21,10 @@ const els = {
   progress: $("progressFill"), progressLabel: $("progressLabel"), barWrap: $("barWrap"), bestLine: $("bestLine"),
   dragHint: $("dragHint"), dailySub: $("dailySub"),
   start: $("startOverlay"), dead: $("deadOverlay"), win: $("winOverlay"), pause: $("pauseOverlay"),
-  deadText: $("deadText"), winText: $("winText"), toast: $("toast"), skins: $("skins"),
+  levelsOv: $("levelsOverlay"), shopOv: $("shopOverlay"), settingsOv: $("settingsOverlay"),
+  deadText: $("deadText"), winText: $("winText"), toast: $("toast"),
+  progressPct: $("progressPct"), winStars: $("winStars"), winScore: $("winScore"), winCoins: $("winCoins"),
+  levelGrid: $("levelGrid"), lvlDots: $("lvlDots"), levelsCoins: $("levelsCoins"), shopCoins: $("shopCoins"), shopGrid: $("shopGrid"),
   nextBtn: $("nextBtn"),
 };
 
@@ -69,13 +73,20 @@ let skinIdx = Math.max(0, intVal("nsd_skin", 0));
 let soundOn = store.get("nsd_sound") !== "0";
 
 const SKINS = [
-  { name: "Pink",   unlock: 1, colors: ["#ffffff", "#f9a8d4", "#c026d3"] },
-  { name: "Cyan",   unlock: 2, colors: ["#ffffff", "#67e8f9", "#0891b2"] },
-  { name: "Gold",   unlock: 3, colors: ["#fffbe6", "#fde68a", "#d97706"] },
-  { name: "Violet", unlock: 5, colors: ["#ffffff", "#c4b5fd", "#6d28d9"] },
-  { name: "Rainbow", unlock: 7, colors: null }, // animated
+  { name: "Pink",   price: 0,   colors: ["#ffffff", "#f9a8d4", "#c026d3"] },
+  { name: "Cyan",   price: 100, colors: ["#ffffff", "#67e8f9", "#0891b2"] },
+  { name: "Gold",   price: 200, colors: ["#fffbe6", "#fde68a", "#d97706"] },
+  { name: "Violet", price: 300, colors: ["#ffffff", "#c4b5fd", "#6d28d9"] },
+  { name: "Rainbow", price: 500, colors: null }, // animated
 ];
 if (skinIdx >= SKINS.length) skinIdx = 0;
+/* owned skins: bought with coins; legacy level-unlocks migrate to owned */
+const LEGACY_UNLOCK = [1, 2, 3, 5, 7];
+let ownedSkins = new Set([0]);
+(store.get("nsd_owned") || "").split(",").forEach((s) => { const i = parseInt(s, 10); if (Number.isFinite(i)) ownedSkins.add(i); });
+SKINS.forEach((s, i) => { if (best >= LEGACY_UNLOCK[i]) ownedSkins.add(i); });
+if (!ownedSkins.has(skinIdx)) skinIdx = 0;
+function saveOwned() { store.set("nsd_owned", [...ownedSkins].join(",")); }
 
 let layers = [], finishY = Infinity, particles = [], towerRng = mulberry32(1);
 let ball = null, towerAngle = 0, cameraY = 0, progress = 0;
@@ -126,7 +137,7 @@ function difficultyFor(lv) {
     dangerP: Math.min(0.07 + lv * 0.008, 0.3), // keeps growing (no hard plateau at 13-15)
   };
 }
-function buildTower(m) {
+function buildTower(m, forcedLevel) {
   mode = m; layers = []; particles = []; passStreak = 0; fireball = false; bounces = 0;
   maxDepth = 0; smashBonus = 0; runCoins = 0; progress = 0;
   let cfg;
@@ -145,7 +156,7 @@ function buildTower(m) {
     finishY = 34 * LAYER_GAP + 30;
     gravity = 1700;
   } else {
-    level = Math.max(1, intVal("nsd_level", 1));
+    level = forcedLevel ? Math.max(1, Math.min(forcedLevel, best)) : Math.max(1, intVal("nsd_level", 1));
     towerRng = mulberry32((level * 2654435761) >>> 0); // seeded per level: same layout on retry, masterable
     cfg = difficultyFor(level);
     const count = 16 + Math.min(level * 2, 44);
@@ -204,11 +215,12 @@ function toast(msg, ms = 1600) {
 function updateHUD() {
   if (mode === "endless") {
     els.levelLabel.textContent = "ENDLESS"; els.level.textContent = maxDepth;
-    els.progressLabel.textContent = "SCORE " + endlessScore();
     els.barWrap.classList.add("hidden"); els.bestLine.textContent = "BEST " + endlessBest; els.bestLine.classList.remove("hidden");
+    els.progressPct.textContent = endlessScore();
   } else {
-    els.levelLabel.textContent = mode === "daily" ? "DAILY" : "LEVEL"; els.level.textContent = level; els.progressLabel.textContent = "TO FINISH";
+    els.levelLabel.textContent = mode === "daily" ? "DAILY" : "Level"; els.level.textContent = String(level).padStart(2, "0");
     els.barWrap.classList.remove("hidden"); els.bestLine.classList.add("hidden");
+    els.progressPct.textContent = Math.round(progress * 100) + "%";
   }
   els.coins.textContent = "🪙 " + totalCoins;
   els.progress.style.width = Math.round(Math.max(0, Math.min(1, progress)) * 100) + "%";
@@ -223,28 +235,67 @@ function showDragHint() {
   clearTimeout(hintTimer); hintTimer = setTimeout(() => els.dragHint.classList.add("hidden"), 5000);
 }
 function hideDragHint() { els.dragHint.classList.add("hidden"); clearTimeout(hintTimer); }
-function hideOverlays() { [els.start, els.dead, els.win, els.pause].forEach((e) => e.classList.add("hidden")); }
+function hideOverlays() { [els.start, els.dead, els.win, els.pause, els.levelsOv, els.shopOv, els.settingsOv].forEach((e) => e.classList.add("hidden")); }
 
-/* ---------- skins ---------- */
-function buildSkins() {
-  els.skins.innerHTML = "";
+/* ---------- shop (buy balls with coins) ---------- */
+function skinBg(s) {
+  return s.colors ? `radial-gradient(circle at 35% 30%, ${s.colors[0]}, ${s.colors[1]} 45%, ${s.colors[2]})`
+    : "conic-gradient(red,orange,yellow,lime,cyan,blue,violet,red)";
+}
+function buildShop() {
+  els.shopCoins.textContent = totalCoins; els.levelsCoins.textContent = totalCoins;
+  els.shopGrid.innerHTML = "";
   SKINS.forEach((s, i) => {
+    const owned = ownedSkins.has(i);
+    const wrap = document.createElement("div"); wrap.className = "shop-item";
     const b = document.createElement("button");
-    b.className = "skin-dot" + (i === skinIdx ? " selected" : "") + (best < s.unlock ? " locked" : "");
-    b.title = best < s.unlock ? `${s.name} — reach Level ${s.unlock}` : s.name;
-    b.style.background = s.colors ? `radial-gradient(circle at 35% 30%, ${s.colors[0]}, ${s.colors[2]})` : "conic-gradient(red,orange,yellow,lime,cyan,blue,violet,red)";
-    b.textContent = best < s.unlock ? "🔒" : "";
+    b.className = "shop-ball" + (i === skinIdx ? " selected" : "");
+    b.title = s.name; b.style.background = skinBg(s);
+    if (i === skinIdx) b.innerHTML = '<span class="shop-check">✓</span>';
     b.addEventListener("click", () => {
-      if (best < s.unlock) { toast(`🔒 Reach Level ${s.unlock} to unlock ${s.name}`); return; }
-      skinIdx = i; store.set("nsd_skin", String(i)); buildSkins(); tone(660, 0.07, "triangle", 0.1);
+      if (ownedSkins.has(i)) { skinIdx = i; store.set("nsd_skin", String(i)); buildShop(); tone(660, 0.07, "triangle", 0.1); return; }
+      if (totalCoins >= s.price) {
+        totalCoins -= s.price; store.set("nsd_coins", String(totalCoins));
+        ownedSkins.add(i); saveOwned(); skinIdx = i; store.set("nsd_skin", String(i));
+        sfxCoin(); toast(`🎉 ${s.name} ball unlocked!`); buildShop(); updateHUD();
+      } else toast(`🪙 ${s.name} costs ${s.price} coins — you have ${totalCoins}`);
     });
-    els.skins.appendChild(b);
+    const p = document.createElement("div");
+    p.className = "shop-price" + (owned ? " owned" : "");
+    p.textContent = owned ? (i === skinIdx ? "EQUIPPED" : "OWNED ✓") : `🪙 ${s.price}`;
+    wrap.appendChild(b); wrap.appendChild(p);
+    els.shopGrid.appendChild(wrap);
   });
 }
 
+/* ---------- level select ---------- */
+const LEVELS_PER_PAGE = 12, TOTAL_LEVELS = 24;
+let lvlPage = 0;
+function buildLevels() {
+  els.levelsCoins.textContent = totalCoins;
+  const pages = Math.ceil(TOTAL_LEVELS / LEVELS_PER_PAGE);
+  lvlPage = Math.max(0, Math.min(lvlPage, pages - 1));
+  els.levelGrid.innerHTML = "";
+  for (let k = 0; k < LEVELS_PER_PAGE; k++) {
+    const n = lvlPage * LEVELS_PER_PAGE + k + 1;
+    const b = document.createElement("button");
+    const locked = n > best, done = n < best, current = n === best;
+    b.className = "lvl-btn" + (done ? " done" : "") + (current ? " current" : "") + (locked ? " locked" : "");
+    b.innerHTML = locked ? `${n}<span class="lvl-lock">🔒</span>` : `${n}<span class="lvl-stars">${done ? "★★★" : current ? "★☆☆" : ""}</span>`;
+    b.addEventListener("click", () => {
+      if (locked) { toast(`🔒 Clear Level ${n - 1} to unlock Level ${n}`); return; }
+      hideOverlays(); startGame("levels", n);
+    });
+    els.levelGrid.appendChild(b);
+  }
+  els.lvlDots.innerHTML = Array.from({ length: pages }, (_, i) => `<span class="${i === lvlPage ? "on" : ""}"></span>`).join("");
+  $("lvlPrev").style.opacity = lvlPage === 0 ? 0.35 : 1;
+  $("lvlNext").style.opacity = lvlPage === pages - 1 ? 0.35 : 1;
+}
+
 /* ---------- game flow ---------- */
-function startGame(m) {
-  buildTower(m); towerAngle = 0;
+function startGame(m, forcedLevel) {
+  buildTower(m, forcedLevel); towerAngle = 0;
   plays++; store.set("nsd_plays", String(plays)); paintDailySub();
   state = "playing"; hideOverlays(); showDragHint();
   toast(m === "endless" ? "♾ ENDLESS — how deep can you go?" : m === "daily" ? "📅 Today's tower — same for everyone" : "LEVEL " + level);
@@ -252,7 +303,7 @@ function startGame(m) {
 function restartCurrent() { startGame(mode); }
 function goMenu() {
   state = "menu"; hideOverlays(); els.start.classList.remove("hidden");
-  buildTower("levels"); buildSkins(); paintDailySub();
+  buildTower("levels"); buildShop(); buildLevels(); paintDailySub(); hideDragHint();
 }
 function resultText() {
   if (mode === "endless") return `I scored ${endlessScore()} (depth ${maxDepth}, ${runCoins} coins) in Neon Spiral Drop! ♾ Can you beat it?`;
@@ -293,12 +344,17 @@ function winLevel() {
   if (mode === "daily") store.set("nsd_daily_done", new Date().toISOString().slice(0, 10));
   if (mode === "levels") {
     if (level + 1 > best) { best = level + 1; store.set("nsd_best", String(best)); }
-    store.set("nsd_level", String(level + 1)); // Bug 6 fix: store NEXT level, not the cleared one
+    store.set("nsd_level", String(Math.max(intVal("nsd_level", 1), level + 1))); // next level, never regresses on replay
   }
+  const score = 500 + level * 100 + runCoins * 10;
+  const stars = runCoins >= 5 ? 3 : runCoins >= 2 ? 2 : 1;
+  els.winStars.innerHTML = [1, 2, 3].map((i) => `<span class="${i <= stars ? "" : "off"}">★</span>`).join("");
+  els.winScore.textContent = score.toLocaleString();
+  els.winCoins.textContent = `🪙 +${runCoins}`;
   els.winText.textContent = mode === "daily"
-    ? `You cleared today's tower! Coins +${runCoins} 🪙 Come back tomorrow for a new one.`
-    : `Level ${level} cleared! Coins +${runCoins} 🪙 Next level is faster.`;
-  els.nextBtn.textContent = mode === "daily" ? "PLAY LEVELS ➜" : "NEXT LEVEL ➜";
+    ? `You cleared today's tower! Come back tomorrow for a new one.`
+    : `Level ${level} cleared! Next level is faster.`;
+  els.nextBtn.textContent = mode === "daily" ? "PLAY LEVELS ➜" : "CONTINUE ➜";
   setTimeout(() => { if (state === "complete") els.win.classList.remove("hidden"); }, 650);
 }
 
@@ -389,13 +445,55 @@ const ELL = 0.34, THICK = 12, PIPE_W = 46, PIPE_IN = 26, SEG_STEPS = 6;
 const FINISH_LAYER = { offset: 0, segments: [] };
 
 let bgGrad = null, bgGradH = -1;
+function drawCloud(x, y, s) {
+  ctx.beginPath();
+  ctx.ellipse(x, y, 52 * s, 17 * s, 0, 0, TAU);
+  ctx.ellipse(x - 30 * s, y + 5 * s, 34 * s, 13 * s, 0, 0, TAU);
+  ctx.ellipse(x + 32 * s, y + 5 * s, 38 * s, 14 * s, 0, 0, TAU);
+  ctx.ellipse(x + 4 * s, y - 11 * s, 30 * s, 15 * s, 0, 0, TAU);
+  ctx.fill();
+}
+function drawTree(x, y, s) {
+  ctx.fillStyle = "#8a5a3b"; ctx.fillRect(x - 2 * s, y - 12 * s, 4 * s, 12 * s);
+  ctx.fillStyle = "#5d9b6a";
+  ctx.beginPath(); ctx.arc(x, y - 20 * s, 9 * s, 0, TAU); ctx.arc(x - 8 * s, y - 13 * s, 7 * s, 0, TAU); ctx.arc(x + 8 * s, y - 13 * s, 7 * s, 0, TAU); ctx.fill();
+}
+function drawIsland(x, y, s, castle) {
+  ctx.fillStyle = "#b08968"; // rock underside
+  ctx.beginPath(); ctx.moveTo(x - 52 * s, y); ctx.lineTo(x + 52 * s, y); ctx.lineTo(x + 8 * s, y + 58 * s); ctx.lineTo(x - 16 * s, y + 66 * s); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#96785a";
+  ctx.beginPath(); ctx.moveTo(x + 10 * s, y); ctx.lineTo(x + 52 * s, y); ctx.lineTo(x + 8 * s, y + 58 * s); ctx.closePath(); ctx.fill();
+  if (castle) { // tiny castle silhouette on the island
+    ctx.fillStyle = "#f1e3d3";
+    ctx.fillRect(x - 4 * s, y - 34 * s, 11 * s, 34 * s);
+    ctx.fillRect(x + 10 * s, y - 26 * s, 9 * s, 26 * s);
+    ctx.fillRect(x - 16 * s, y - 22 * s, 8 * s, 22 * s);
+    ctx.fillStyle = "#c26d8f";
+    const roof = (rx, ry, w, h) => { ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + w, ry); ctx.lineTo(rx + w / 2, ry - h); ctx.closePath(); ctx.fill(); };
+    roof(x - 5 * s, y - 34 * s, 13 * s, 11 * s); roof(x + 9 * s, y - 26 * s, 11 * s, 9 * s); roof(x - 17 * s, y - 22 * s, 10 * s, 8 * s);
+  }
+  ctx.fillStyle = "#7cb069"; ctx.beginPath(); ctx.ellipse(x, y, 56 * s, 15 * s, 0, 0, TAU); ctx.fill(); // grass top
+  ctx.fillStyle = "#9ccc8a"; ctx.beginPath(); ctx.ellipse(x, y - 3 * s, 48 * s, 11 * s, 0, 0, TAU); ctx.fill();
+  drawTree(x - 30 * s, y - 4 * s, s); drawTree(x + 34 * s, y - 2 * s, s * 0.8);
+}
 function drawBackground() {
   if (!bgGrad || bgGradH !== H) {
     bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, BG.top); bgGrad.addColorStop(0.55, BG.mid); bgGrad.addColorStop(1, BG.bottom);
+    bgGrad.addColorStop(0, "#74c2ef"); bgGrad.addColorStop(0.55, "#a8dcf7"); bgGrad.addColorStop(1, "#e6f6ec");
     bgGradH = H;
   }
   ctx.fillStyle = bgGrad; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(255,255,255,.88)";
+  for (let i = 0; i < 7; i++) {
+    const span = W + 300;
+    const x = (((i * 297 + time * (4 + i * 1.5)) % span) + span) % span - 150;
+    const y = 36 + ((i * 113) % Math.max(1, (H * 0.5) | 0));
+    drawCloud(x, y, 0.65 + ((i * 37) % 10) / 16);
+  }
+  drawIsland(W * 0.08, H * 0.36, 0.72, false);
+  drawIsland(W * 0.92, H * 0.28, 0.55, true);
+  drawIsland(W * 0.84, H * 0.68, 0.4, false);
+  drawIsland(W * 0.04, H * 0.78, 0.5, false);
 }
 
 function arcPoint(a, r, base, yOff) { return [cx() + r * Math.cos(a), base + r * ELL * Math.sin(a) + yOff]; }
@@ -650,20 +748,40 @@ $("restartBtn").addEventListener("click", restartCurrent);
 $("shareBtn1").addEventListener("click", shareResult);
 $("shareBtn2").addEventListener("click", shareResult);
 ["menuBtn1", "menuBtn2", "menuBtn3"].forEach((id) => $(id).addEventListener("click", goMenu));
-const soundBtnStart = $("soundBtnStart"), soundToggleBtn = $("soundToggleBtn");
+const soundBtnStart = $("soundBtnStart"), soundToggleBtn = $("soundToggleBtn"), soundToggleBtn2 = $("soundToggleBtn2");
 function paintSound() {
   soundBtnStart.textContent = soundOn ? "♪" : "✕"; soundBtnStart.style.opacity = soundOn ? 1 : 0.5;
-  soundToggleBtn.textContent = soundOn ? "SOUND ON 🔊" : "SOUND OFF 🔇";
+  const lbl = soundOn ? "SOUND ON 🔊" : "SOUND OFF 🔇";
+  soundToggleBtn.textContent = lbl; soundToggleBtn2.textContent = lbl;
 }
 function toggleSound() { soundOn = !soundOn; store.set("nsd_sound", soundOn ? "1" : "0"); paintSound(); if (soundOn) tone(660, 0.08, "triangle", 0.12); }
 soundBtnStart.addEventListener("click", toggleSound);
 soundToggleBtn.addEventListener("click", toggleSound);
+soundToggleBtn2.addEventListener("click", toggleSound);
 paintSound();
+
+/* ---------- menu screens: levels / shop / settings ---------- */
+function openScreen(ov) { hideOverlays(); ov.classList.remove("hidden"); }
+$("levelsBtn").addEventListener("click", () => { lvlPage = Math.floor((Math.min(best, TOTAL_LEVELS) - 1) / LEVELS_PER_PAGE) || 0; buildLevels(); openScreen(els.levelsOv); tone(660, 0.07, "triangle", 0.1); });
+$("shopBtn").addEventListener("click", () => { buildShop(); openScreen(els.shopOv); tone(660, 0.07, "triangle", 0.1); });
+$("settingsBtn").addEventListener("click", () => { openScreen(els.settingsOv); tone(660, 0.07, "triangle", 0.1); });
+$("levelsHomeBtn").addEventListener("click", goMenu);
+$("shopBackBtn").addEventListener("click", goMenu);
+$("settingsCloseBtn").addEventListener("click", goMenu);
+$("lvlPrev").addEventListener("click", () => { lvlPage = Math.max(0, lvlPage - 1); buildLevels(); });
+$("lvlNext").addEventListener("click", () => { lvlPage = Math.min(Math.ceil(TOTAL_LEVELS / LEVELS_PER_PAGE) - 1, lvlPage + 1); buildLevels(); });
+document.querySelectorAll(".tab[data-soon]").forEach((t) => t.addEventListener("click", () => toast("🔜 " + t.dataset.soon)));
+let resetArmed = false;
+$("resetBtn").addEventListener("click", (e) => {
+  if (!resetArmed) { resetArmed = true; e.currentTarget.textContent = "⚠ Tap again to erase everything"; setTimeout(() => { resetArmed = false; e.currentTarget.textContent = "Reset progress"; }, 3000); return; }
+  ["nsd_level", "nsd_best", "nsd_coins", "nsd_skin", "nsd_owned", "nsd_endless_best", "nsd_daily_done", "nsd_plays", "nsd_sound"].forEach((k) => store.remove(k));
+  location.reload();
+});
 
 /* ---------- boot ---------- */
 resize();
 buildTower("levels");
-buildSkins();
+buildShop(); buildLevels();
 paintDailySub();
 updateHUD();
 requestAnimationFrame((t) => { lastT = t; frame(t); });
