@@ -253,10 +253,10 @@ function buildShop() {
     b.title = s.name; b.style.background = skinBg(s);
     if (i === skinIdx) b.innerHTML = '<span class="shop-check">✓</span>';
     b.addEventListener("click", () => {
-      if (ownedSkins.has(i)) { skinIdx = i; store.set("nsd_skin", String(i)); buildShop(); tone(660, 0.07, "triangle", 0.1); return; }
+      if (ownedSkins.has(i)) { skinIdx = i; store.set("nsd_skin", String(i)); pgSave(); buildShop(); tone(660, 0.07, "triangle", 0.1); return; }
       if (totalCoins >= s.price) {
         totalCoins -= s.price; store.set("nsd_coins", String(totalCoins));
-        ownedSkins.add(i); saveOwned(); skinIdx = i; store.set("nsd_skin", String(i));
+        ownedSkins.add(i); saveOwned(); skinIdx = i; store.set("nsd_skin", String(i)); pgSave();
         sfxCoin(); toast(`🎉 ${s.name} ball unlocked!`); buildShop(); updateHUD();
       } else toast(`🪙 ${s.name} costs ${s.price} coins — you have ${totalCoins}`);
     });
@@ -312,6 +312,43 @@ function resultText() {
   if (mode === "daily") return state === "complete" ? `I cleared today's tower in Neon Spiral Drop! 📅🌀 Can you?` : `I reached ${Math.round(progress * 100)}% of today's tower in Neon Spiral Drop!`;
   return state === "complete" ? `I cleared Level ${level} in Neon Spiral Drop! 🌀🎮` : `I reached ${Math.round(progress * 100)}% of Level ${level} in Neon Spiral Drop!`;
 }
+/* ---------- Playgama Bridge (required steps; safe no-op/mock outside Playgama) ---------- */
+const PG_KEYS = ["nsd_level", "nsd_best", "nsd_coins", "nsd_skin", "nsd_owned", "nsd_endless_best", "nsd_daily_done", "nsd_plays", "nsd_sound"];
+function pgSave() {
+  try {
+    if (!window.bridge || !bridge.storage) return;
+    const o = {};
+    PG_KEYS.forEach((k) => { const v = store.get(k); if (v !== null) o[k] = v; });
+    bridge.storage.set(o);
+  } catch (e) { }
+}
+async function pgRestore() {
+  try {
+    if (!window.bridge) return;
+    const lang = bridge.platform && bridge.platform.language; // required: read platform language once
+    if (lang) document.documentElement.lang = lang;
+    const saved = await bridge.storage.get(PG_KEYS);
+    if (saved) for (const k of PG_KEYS) if (saved[k] !== undefined) store.set(k, String(saved[k]));
+    // refresh globals that were read at load time, before the restore
+    level = Math.max(1, intVal("nsd_level", 1)); best = Math.max(1, intVal("nsd_best", 1));
+    totalCoins = Math.max(0, intVal("nsd_coins", 0)); endlessBest = Math.max(0, intVal("nsd_endless_best", 0));
+    plays = Math.max(0, intVal("nsd_plays", 0));
+    ownedSkins = new Set([0]);
+    (store.get("nsd_owned") || "").split(",").forEach((s) => { const i = parseInt(s, 10); if (Number.isFinite(i)) ownedSkins.add(i); });
+    SKINS.forEach((s, i) => { if (best >= LEGACY_UNLOCK[i]) ownedSkins.add(i); });
+    skinIdx = intVal("nsd_skin", 0); if (!ownedSkins.has(skinIdx)) skinIdx = 0;
+    if (store.get("nsd_sound") !== null) soundOn = store.get("nsd_sound") !== "0";
+    if (bridge.platform && bridge.platform.isAudioEnabled === false) soundOn = false; // required: start muted if platform forbids audio
+  } catch (e) { }
+}
+function pgInterstitial() {
+  try {
+    if (window.bridge && bridge.advertisement && bridge.advertisement.showInterstitial) {
+      const p = bridge.advertisement.showInterstitial("level_completed");
+      if (p && p.catch) p.catch(() => { });
+    }
+  } catch (e) { }
+}
 async function shareResult() {
   const text = resultText();
   try {
@@ -336,7 +373,7 @@ function die() {
       ? `Today's tower got you at ${Math.round(progress * 100)}%. Coins +${runCoins} 🪙`
       : `You reached ${Math.round(progress * 100)}% of Level ${level}. Coins +${runCoins} 🪙 One more try?`;
   }
-  setTimeout(() => { if (state === "dead") { els.dead.classList.remove("hidden"); if (window.NSDAds) window.NSDAds.interstitial(); } }, 550);
+  setTimeout(() => { if (state === "dead") { els.dead.classList.remove("hidden"); pgSave(); if (window.NSDAds) window.NSDAds.interstitial(); pgInterstitial(); } }, 550);
 }
 function winLevel() {
   if (state !== "playing") return;
@@ -359,7 +396,7 @@ function winLevel() {
     ? `You cleared today's tower! Come back tomorrow for a new one.`
     : `Level ${level} cleared! Next level is faster.`;
   els.nextBtn.textContent = mode === "daily" ? "PLAY LEVELS ➜" : "CONTINUE ➜";
-  setTimeout(() => { if (state === "complete") { els.win.classList.remove("hidden"); if (window.NSDAds) window.NSDAds.interstitial(); } }, 650);
+  setTimeout(() => { if (state === "complete") { els.win.classList.remove("hidden"); pgSave(); if (window.NSDAds) window.NSDAds.interstitial(); pgInterstitial(); } }, 650);
 }
 
 /* ---------- update ---------- */
@@ -761,7 +798,7 @@ function paintSound() {
   const lbl = soundOn ? "SOUND ON 🔊" : "SOUND OFF 🔇";
   soundToggleBtn.textContent = lbl; soundToggleBtn2.textContent = lbl;
 }
-function toggleSound() { soundOn = !soundOn; store.set("nsd_sound", soundOn ? "1" : "0"); paintSound(); if (soundOn) tone(660, 0.08, "triangle", 0.12); }
+function toggleSound() { soundOn = !soundOn; store.set("nsd_sound", soundOn ? "1" : "0"); paintSound(); pgSave(); if (soundOn) tone(660, 0.08, "triangle", 0.12); }
 soundBtnStart.addEventListener("click", toggleSound);
 soundToggleBtn.addEventListener("click", toggleSound);
 soundToggleBtn2.addEventListener("click", toggleSound);
@@ -785,11 +822,23 @@ $("resetBtn").addEventListener("click", (e) => {
   location.reload();
 });
 
-/* ---------- boot ---------- */
-resize();
-buildTower("levels");
-buildShop(); buildLevels();
-paintDailySub();
-updateHUD();
-requestAnimationFrame((t) => { lastT = t; frame(t); });
+/* ---------- boot: Bridge init/storage restore first, then game, then game_ready ---------- */
+(async function boot() {
+  resize();
+  try { await window.__pgReady; } catch (e) { }
+  await pgRestore();
+  buildTower("levels");
+  buildShop(); buildLevels();
+  paintDailySub(); paintSound();
+  updateHUD();
+  requestAnimationFrame((t) => { lastT = t; frame(t); });
+  try {
+    if (window.bridge) {
+      bridge.setGameLoadingProgress(100);
+      bridge.platform.sendMessage("game_ready");
+      bridge.platform.on(bridge.EVENT_NAME.PAUSE_STATE_CHANGED, (isPaused) => { if (isPaused && state === "playing") togglePause(); });
+      bridge.platform.on(bridge.EVENT_NAME.AUDIO_STATE_CHANGED, (enabled) => { soundOn = !!enabled; paintSound(); });
+    }
+  } catch (e) { }
+})();
 setTimeout(() => { if (state === "menu" && window.NSDAds) window.NSDAds.banner(true); }, 1800); // native app only; no-op on web
