@@ -1,0 +1,11 @@
+{
+  "name": "neon-spiral-drop",
+  "version": "2.0.0",
+  "private": true,
+  "description": "One-finger rotating-tower drop arcade game (Canvas 2D, zero dependencies, no backend).",
+  "scripts": {
+    "check": "node --check game.js",
+    "start": "python3 -m http.server 3000"
+  },
+  "engines": { "node": ">=18" }
+}

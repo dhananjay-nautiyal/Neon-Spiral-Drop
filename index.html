@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Neon Spiral Drop</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌀</text></svg>" />
+<meta name="description" content="One-finger arcade: rotate the tower, drop the ball, reach the finish." />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<main id="app">
+  <header id="hud">
+    <div class="hud-box"><span class="label" id="levelLabel">LEVEL</span><strong id="levelText">1</strong></div>
+    <div class="hud-box grow">
+      <span class="label" id="progressLabel">TO FINISH</span>
+      <div class="bar" id="barWrap"><div id="progressFill"></div></div>
+      <div id="bestLine" class="hidden">BEST 0</div>
+    </div>
+    <div class="hud-box"><span class="label">COINS</span><strong id="coinText" class="coin-val">● 0</strong></div>
+    <button id="pauseBtn" class="icon-btn" title="Pause (P)" aria-label="Pause">❚❚</button>
+  </header>
+
+  <section id="stage">
+    <canvas id="game" aria-label="Neon Spiral Drop game canvas"></canvas>
+    <div id="toast" class="hidden"></div>
+    <div id="dragHint" class="hidden">◀&nbsp;DRAG TO TURN&nbsp;▶</div>
+
+    <!-- Start -->
+    <div id="startOverlay" class="overlay">
+      <div class="card">
+        <button id="soundBtnStart" class="mini-sound" title="Sound on/off" aria-label="Toggle sound">♪</button>
+        <h1>NEON SPIRAL DROP</h1>
+        <p class="help-line">Drag left and right to turn the tower.</p>
+
+        <div class="legend" aria-label="Colour legend">
+          <div class="chip"><div class="swatch" style="background:#22d3ee">●</div><span>SAFE</span></div>
+          <div class="chip"><div class="swatch" style="background:#f59e0b">≋</div><span>BREAKS</span></div>
+          <div class="chip"><div class="swatch danger-swatch">⚠</div><span>DANGER</span></div>
+          <div class="chip"><div class="swatch" style="background:#ffd700">★</div><span>FINISH</span></div>
+          <div class="chip"><div class="swatch coin-swatch" style="background:#fde047">●</div><span>COIN</span></div>
+        </div>
+
+        <button id="startBtn" class="primary mode-main">
+          <span class="btn-main">▶ LEVELS</span>
+          <span class="btn-sub">Reach the gold ring</span>
+        </button>
+        <button id="endlessBtn" class="mode-btn">
+          <span class="btn-main">♾ ENDLESS</span>
+          <span class="btn-sub">Fall deeper. Beat your best.</span>
+        </button>
+        <button id="dailyBtn" class="mode-btn">
+          <span class="btn-main">📅 DAILY</span>
+          <span class="btn-sub" id="dailySub">One new tower daily</span>
+        </button>
+
+        <div id="skinsLabel">BALL</div>
+        <div id="skins"></div>
+        <p class="hint">Fire up a 3+ streak to charge FIREBALL 🔥</p>
+      </div>
+    </div>
+
+    <!-- Game over -->
+    <div id="deadOverlay" class="overlay hidden">
+      <div class="card">
+        <div class="logo-ball dead"></div>
+        <h1 class="big">SPLASH!</h1>
+        <p id="deadText">You hit a danger zone.</p>
+        <button id="retryBtn" class="primary">↻ TRY AGAIN</button>
+        <div class="btn-row">
+          <button id="shareBtn1" class="ghost">📤 SHARE</button>
+          <button id="menuBtn1" class="ghost">MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Level complete -->
+    <div id="winOverlay" class="overlay hidden">
+      <div class="card">
+        <div class="logo-ball gold"></div>
+        <h1 class="big gold-text">LEVEL CLEAR!</h1>
+        <p id="winText">Nice drop.</p>
+        <button id="nextBtn" class="primary">NEXT LEVEL ➜</button>
+        <div class="btn-row">
+          <button id="shareBtn2" class="ghost">📤 SHARE</button>
+          <button id="menuBtn2" class="ghost">MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Pause -->
+    <div id="pauseOverlay" class="overlay hidden">
+      <div class="card small pause-card">
+        <h1 class="big">PAUSED</h1>
+        <button id="resumeBtn" class="primary">▶ RESUME</button>
+        <button id="restartBtn" class="ghost">RESTART</button>
+        <button id="soundToggleBtn" class="ghost">SOUND ON 🔊</button>
+        <button id="menuBtn3" class="ghost">MENU</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="game.js"></script>
+</body>
+</html>
